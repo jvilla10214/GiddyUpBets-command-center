@@ -3232,5 +3232,61 @@
     "error": null,
     "foundAt": "2026-12-01T00:05:06.699046Z",
     "reviewed": false
+  },
+  {
+    "key": "ac578a2c-0b36-4000-b69b-18be6085bcff|00:34:56",
+    "reason": "no_clear_horse",
+    "episode": "Tuesday HKJC Racing ATR-Part 1: Ray Handal, Gabby Gaudet & Caton Bredar, NYTHA Election w/ Tina Bond",
+    "episodeDate": "Tue, 01 Dec 2026 17:50:08 GMT",
+    "trainer": "Ray Handal",
+    "horse": "unclear",
+    "quote": "Yeah, he had a couple of nice horses. He had the Weaver horse that was a steak horse and Kimmel had one that was okay.",
+    "question": "Mentioned the combatant story (the sire's death)",
+    "timestamp": "00:34:56",
+    "error": null,
+    "foundAt": "2026-12-02T08:46:33.777619Z",
+    "reviewed": false
+  },
+  {
+    "key": "ac578a2c-0b36-4000-b69b-18be6085bcff|00:37:24",
+    "reason": "no_clear_horse",
+    "episode": "Tuesday HKJC Racing ATR-Part 1: Ray Handal, Gabby Gaudet & Caton Bredar, NYTHA Election w/ Tina Bond",
+    "episodeDate": "Tue, 01 Dec 2026 17:50:08 GMT",
+    "trainer": "Ray Handal",
+    "horse": "unclear",
+    "quote": "Yeah, she's doing great. I was a little disappointed with her second start on grass, so I decided to get back to dirt where she ran well first time out.",
+    "question": "Asked about his first starter at Fairgrounds this week",
+    "timestamp": "00:37:24",
+    "error": null,
+    "foundAt": "2026-12-02T08:46:33.777664Z",
+    "reviewed": false
+  },
+  {
+    "key": "ac578a2c-0b36-4000-b69b-18be6085bcff|00:41:09",
+    "reason": "no_clear_horse",
+    "episode": "Tuesday HKJC Racing ATR-Part 1: Ray Handal, Gabby Gaudet & Caton Bredar, NYTHA Election w/ Tina Bond",
+    "episodeDate": "Tue, 01 Dec 2026 17:50:08 GMT",
+    "trainer": "Ray Handal",
+    "horse": "unclear",
+    "quote": "No, I was watching Real Madrid get beat. They play Arsenal next week. Let's not get ahead of ourselves. Our boys will bounce back.",
+    "question": "Asked if this all happened while he was watching Arsenal get beat",
+    "timestamp": "00:41:09",
+    "error": null,
+    "foundAt": "2026-12-02T08:46:33.777680Z",
+    "reviewed": false
+  },
+  {
+    "key": "ac578a2c-0b36-4000-b69b-18be6085bcff|00:41:40",
+    "reason": "no_clear_horse",
+    "episode": "Tuesday HKJC Racing ATR-Part 1: Ray Handal, Gabby Gaudet & Caton Bredar, NYTHA Election w/ Tina Bond",
+    "episodeDate": "Tue, 01 Dec 2026 17:50:08 GMT",
+    "trainer": "Ray Handal",
+    "horse": "unclear",
+    "quote": "Well, I'm visiting my dad. My dad lives in Mijas, which is just down the road from Malaga in Spain.",
+    "question": "Asked how much longer he'll be away",
+    "timestamp": "00:41:40",
+    "error": null,
+    "foundAt": "2026-12-02T08:46:33.777694Z",
+    "reviewed": false
   }
 ]
