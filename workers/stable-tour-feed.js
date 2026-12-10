@@ -5141,22 +5141,37 @@ const NYRA_ENTRIES_BASE = { saratoga: "https://www.nyra.com/saratoga", belmont: 
 // nothing about NYRA's endpoint actually ties the substitution direction
 // to a specific track, so both NYRA tracks need this gate, not just
 // whichever one happened to be dark first.
-// Belmont extended 2026-12-10 to cover the winter meet: the original end
-// date (12/6, close of the fall meet) left every winter card returning
-// empty — entries, results and the entry-alert emails all silently skipped
-// Belmont from 12/7 on (real user report). The end date is a generous bound
-// pending NYRA's published winter-meet close, not that date itself; it's
-// safe because the substitution this guard prevents needs ANOTHER NYRA
-// track live while Belmont is dark, and Saratoga's own window keeps it
-// gated until July.
+// Each track has a LIST of windows (2026-12-10): Belmont races nearly year-
+// round now — fall, winter and spring/summer meets back to back — and is only
+// dark while Saratoga runs, which is exactly when the substitution above can
+// happen. The original single Belmont window ended 12/6 (close of the fall
+// meet), so every winter card came back empty: entries, results and the
+// entry-alert emails all silently skipped Belmont from 12/7 on (real user
+// report). Dates are from NYRA's published 2027 calendar (user-supplied):
+//   2026-27 Belmont Winter        ... - 2027-03-21
+//   2027 Belmont Spring/Summer    2027-03-25 - 2027-07-04 (incl. Belmont Stakes Festival 6/3-6/5)
+//   2027 Saratoga                 2027-07-09 - 2027-09-06
+//   2027 Belmont Fall             2027-09-15 - 2027-12-04 (incl. Breeders' Cup 10/28-10/31)
+//   2027-28 Belmont Winter        2027-12-09 - (2028 dates TBD)
+// Short gaps between Belmont meets (a few days, all dark weekdays) are left
+// inside one window: no other NYRA track is live then, so there's nothing to
+// substitute in. The last end date is a placeholder until NYRA publishes the
+// 2028 winter dates — update it then, or Belmont goes dark here again.
 const NYRA_TRACK_MEET_WINDOWS = {
-  belmont: { start: "2026-09-18", end: "2027-04-30" },
-  saratoga: { start: "2026-07-03", end: "2026-09-07" },
+  belmont: [
+    { start: "2026-09-18", end: "2027-07-04" },
+    { start: "2027-09-15", end: "2028-03-31" },
+  ],
+  saratoga: [
+    { start: "2026-07-03", end: "2026-09-07" },
+    { start: "2027-07-09", end: "2027-09-06" },
+  ],
 };
 
 function nyraTrackMeetIsDark(track, date) {
-  const window = NYRA_TRACK_MEET_WINDOWS[track];
-  return !!window && (date < window.start || date > window.end);
+  const windows = NYRA_TRACK_MEET_WINDOWS[track];
+  if (!windows) return false;
+  return !windows.some((w) => date >= w.start && date <= w.end);
 }
 
 // Maps a track id to which entries scraper handles it — checked before
