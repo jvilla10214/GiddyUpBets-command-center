@@ -5141,8 +5141,16 @@ const NYRA_ENTRIES_BASE = { saratoga: "https://www.nyra.com/saratoga", belmont: 
 // nothing about NYRA's endpoint actually ties the substitution direction
 // to a specific track, so both NYRA tracks need this gate, not just
 // whichever one happened to be dark first.
+// Belmont extended 2026-12-10 to cover the winter meet: the original end
+// date (12/6, close of the fall meet) left every winter card returning
+// empty — entries, results and the entry-alert emails all silently skipped
+// Belmont from 12/7 on (real user report). The end date is a generous bound
+// pending NYRA's published winter-meet close, not that date itself; it's
+// safe because the substitution this guard prevents needs ANOTHER NYRA
+// track live while Belmont is dark, and Saratoga's own window keeps it
+// gated until July.
 const NYRA_TRACK_MEET_WINDOWS = {
-  belmont: { start: "2026-09-18", end: "2026-12-06" },
+  belmont: { start: "2026-09-18", end: "2027-04-30" },
   saratoga: { start: "2026-07-03", end: "2026-09-07" },
 };
 
