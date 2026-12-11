@@ -4952,11 +4952,23 @@ function parseNyraTrackConditions(html) {
     return valueTdMatch ? cleanCell(valueTdMatch[1]) : null;
   };
 
-  const dirtCondition = field("Track") || null;
+  // Belmont's winter meet runs on Tapeta, and NYRA's "Track:" row then names
+  // the SURFACE ("Tapeta"), with a rating after it only once one is posted.
+  // Reading that as the condition showed "Tapeta" where Fast/Sloppy belongs
+  // (2026-12-10). A synthetic surface word is split off into mainSurface;
+  // dirtCondition keeps only a real rating, or null if none is posted.
+  const trackRaw = field("Track") || "";
+  const surfaceMatch = trackRaw.match(/^(Tapeta|Polytrack|Synthetic|All[- ]Weather|Cushion Track)\b[\s:–-]*(.*)$/i);
+  const mainSurface = surfaceMatch ? surfaceMatch[1] : null;
+  const dirtCondition = (surfaceMatch ? surfaceMatch[2].trim().toUpperCase() : trackRaw) || null;
   const turfRaw = field("Turf");
   const turfConditions = [];
   if (turfRaw) {
-    const re = /([A-Za-z]+):\s*([A-Za-z]+)/g;
+    // A course listed with nothing after its colon ("Widener: Inner:", the
+    // winter meet with no turf racing) has no condition. The \b and the
+    // lookahead stop the next course's NAME being read as this course's
+    // condition, which showed "Widener: INNER" (2026-12-10).
+    const re = /([A-Za-z]+):\s*([A-Za-z]+)\b(?!\s*:)/g;
     let m;
     while ((m = re.exec(turfRaw))) turfConditions.push({ course: m[1], condition: m[2].toUpperCase() });
   }
@@ -5001,10 +5013,10 @@ function parseNyraTrackConditions(html) {
   // better fixed at the source than bolted on alongside it.
   const jockeyChanges = extractNyraChangeRows(html, "JOCKEY CHANGES");
 
-  const available = !!(dirtCondition || turfConditions.length || railSettings.length);
+  const available = !!(dirtCondition || mainSurface || turfConditions.length || railSettings.length);
   return {
     available, provider: "nyra", cardDate, cardDateLabel, lastUpdatedLabel,
-    dirtCondition, turfConditions, railSettings, turfRaceCourse, miscChanges, jockeyChanges,
+    mainSurface, dirtCondition, turfConditions, railSettings, turfRaceCourse, miscChanges, jockeyChanges,
   };
 }
 

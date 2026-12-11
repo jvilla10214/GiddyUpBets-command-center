@@ -12906,7 +12906,19 @@
 
     const dirtValueEl = $("dirtConditionValue");
     const dirtSourceEl = $("dirtSourceTag");
-    if (official?.available && official.dirtCondition){
+    // NYRA names the main-track surface itself when it isn't dirt (Belmont's
+    // winter meet on Tapeta) — the label follows it; otherwise the track's
+    // own configured label, same as on a track switch.
+    $("dirtConditionLabel").textContent = `Main Track (${(official?.available && official.mainSurface) || activeTrack.mainSurfaceLabel || "Dirt"})`;
+    if (official?.available && official.mainSurface && !official.dirtCondition){
+      // Surface posted, no rating yet — say so rather than fall back to the
+      // rain-based dirt estimate, which doesn't apply to a synthetic surface.
+      dirtValueEl.textContent = "NO RATING POSTED";
+      dirtValueEl.className = "tc-value cond-dark";
+      dirtSourceEl.textContent = `${providerLabel}${officialTime ? " " + officialTime : ""}`;
+      dirtSourceEl.className = "tc-source";
+      dirtSourceEl.hidden = false;
+    } else if (official?.available && official.dirtCondition){
       dirtValueEl.textContent = official.dirtCondition;
       dirtValueEl.className = "tc-value " + (OFFICIAL_CONDITION_CLASS[official.dirtCondition] || "");
       dirtSourceEl.textContent = `${providerLabel}${officialTime ? " " + officialTime : ""}`;
@@ -12947,6 +12959,16 @@
       turfValueEl.textContent = "NOT RACING";
       turfValueEl.className = "tc-value cond-dark";
       turfSourceEl.hidden = true;
+    } else if (official?.available && OFFICIAL_CONDITIONS_PROVIDER[trackId] === "nyra"){
+      // NYRA posted today's card but no turf condition for any course (it
+      // lists the courses with nothing after them) — no turf racing today,
+      // e.g. Belmont's winter meet. A weather-based turf estimate would be
+      // misleading here.
+      turfValueEl.textContent = "NO TURF RACING";
+      turfValueEl.className = "tc-value cond-dark";
+      turfSourceEl.textContent = `${providerLabel}${officialTime ? " " + officialTime : ""}`;
+      turfSourceEl.className = "tc-source";
+      turfSourceEl.hidden = false;
     } else if (lastTurfEstimate){
       // Display-only relabel for UK tracks: FIRM/GOOD/SOFT are already
       // valid BHA going-scale terms so they pass through unchanged; only
