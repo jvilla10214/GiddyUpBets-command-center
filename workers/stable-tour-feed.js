@@ -2192,6 +2192,31 @@ async function handleRequest(request, env, ctx) {
       return json(result, 200, { "Cache-Control": "no-store" });
     }
 
+    // Manual triggers for jobs #28-31's server-side migrations — same
+    // reasoning as /debug-run-bloodhorse above.
+    if (url.pathname === "/debug-run-stable-tour-feed" && request.method === "GET") {
+      const result = await runStableTourFeedImport(env);
+      await recordPipelineRun(env, "stabletourfeed", { ok: true, summary: result });
+      return json(result, 200, { "Cache-Control": "no-store" });
+    }
+    if (url.pathname === "/debug-run-tdn-notebook" && request.method === "GET") {
+      const result = await runTdnNotebookImport(env);
+      await recordPipelineRun(env, "tdnnotebook", { ok: true, summary: result });
+      return json(result, 200, { "Cache-Control": "no-store" });
+    }
+    if (url.pathname === "/debug-run-hrn-news" && request.method === "GET") {
+      const result = await runHrnNewsImport(env);
+      await recordPipelineRun(env, "hrnnews", { ok: true, summary: result });
+      return json(result, 200, { "Cache-Control": "no-store" });
+    }
+    // Manual trigger for job #32's runSkySportsImport() — same reasoning as
+    // /debug-run-bloodhorse above.
+    if (url.pathname === "/debug-run-skysports" && request.method === "GET") {
+      const result = await runSkySportsImport(env);
+      await recordPipelineRun(env, "skysports", { ok: true, summary: result });
+      return json(result, 200, { "Cache-Control": "no-store" });
+    }
+
     // Clears the "already seen" markers for the four sources widened
     // 2026-11-13 (known-horse fallback + more quote
     // formats) — every article those jobs already walked past under the
