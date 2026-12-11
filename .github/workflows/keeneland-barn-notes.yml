@@ -32,19 +32,45 @@ jobs:
       run:
         working-directory: automation/keeneland-barn-notes
     steps:
+      # Paused for the winter (2026-12-11, user request): Keeneland isn't
+      # racing, so there are no new Barn Notes to find. GitHub cron has no
+      # start date, so scheduled runs skip themselves until the date below and
+      # resume on their own that day — nothing to remember or re-enable.
+      # Manual "Run workflow" runs are never gated. To change the date, edit
+      # RESUME_ON; to un-pause now, delete this step and the `if:` lines.
+      - name: Winter pause (scheduled runs resume 2027-03-20)
+        id: gate
+        # Runs before checkout, so the job-wide working-directory (inside the
+        # repo) doesn't exist yet — use the workspace root, which always does.
+        working-directory: ${{ github.workspace }}
+        env:
+          RESUME_ON: "2027-03-20"
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$(date -u +%F)" \< "$RESUME_ON" ]; then
+            echo "Paused until $RESUME_ON (today is $(date -u +%F)) - skipping."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v4
+        if: steps.gate.outputs.go == 'true'
 
       - uses: actions/setup-python@v5
+        if: steps.gate.outputs.go == 'true'
         with:
           python-version: "3.12"
 
       - name: Install pdftotext
+        if: steps.gate.outputs.go == 'true'
         run: sudo apt-get update -y && sudo apt-get install -y poppler-utils
 
       - name: Install Python dependencies
+        if: steps.gate.outputs.go == 'true'
         run: pip install -r requirements.txt
 
       - name: Run the import
+        if: steps.gate.outputs.go == 'true'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '' }}
@@ -52,7 +78,7 @@ jobs:
         run: python run.py
 
       - name: Commit updated state
-        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+        if: ${{ steps.gate.outputs.go == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
