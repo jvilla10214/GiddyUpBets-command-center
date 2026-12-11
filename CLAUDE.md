@@ -96,6 +96,28 @@ invisible to that filter (a real gap caught and fixed in Barn Notes, 2026-10-16)
   paddock analysis only, and separately any trainer/jockey post-race interview).
 - **`automation/keeneland-barn-notes/`** — Keeneland's own Barn Notes PDFs, 3x/day.
 
+**Where each one runs, and the current schedule state (12/11/2026):**
+- `kentucky-hbpa` and `nyra-broadcast-quotes` run on the **user's home Mac as a self-hosted
+  runner** (label `youtube-mac`), not GitHub's runners — YouTube blocks GitHub's IPs. If the Mac
+  is off/asleep those jobs just queue. Check the runner before assuming a pipeline is broken.
+- `keeneland-barn-notes` is **paused until 3/20/2027** (Keeneland closed for the winter): the
+  workflow's first `gate` step skips *scheduled* runs before `RESUME_ON`; a manual
+  `workflow_dispatch` always runs. Remove the gate (or let the date pass) to resume.
+- Kentucky HBPA is left on year-round on purpose (user decision 12/11/2026) even though it finds
+  almost nothing between Keeneland meets.
+- **Video pipelines keep every quote whose horse is clear**, even when the speaker is unclear or
+  is an owner/agent: it is filed on the horse with no trainer/jockey (note text prefixed with
+  the speaker's name or role). Only `no_clear_horse` is dropped (`state/dropped_quotes.json`).
+  Reason: notes link to entries/emails by horse name, so the horse matters more than who spoke.
+  A speaker must also pass `is_plausible_person_name()` (mirror of the Worker's
+  `isPlausiblePersonName`) before being auto-added to the trainer/jockey roster.
+- Other server-side news sources feeding the same notes store (all in the Worker): BloodHorse,
+  TDN (main + notebook), Sky Sports, HRN, NYRA News, SmartPony; plus the News Wire page.
+- **Bulk edits to notes: only when no importer is running.** Notes are one KV blob rewritten
+  whole on every write with no concurrency control, so a write made while a pipeline is saving
+  gets silently overwritten (this reverted a whole cleanup once). Check the Mac jobs and the
+  Worker crons, leave ~80s between dependent writes, and re-verify with a fresh read.
+
 **Any pipeline that touches YouTube via `yt-dlp` needs all three of these, confirmed the hard way
 (2026-10-16) — missing any one fails differently, not safely:**
 1. `denoland/setup-deno@v2` in the workflow — yt-dlp needs a JS runtime to solve YouTube's "n"

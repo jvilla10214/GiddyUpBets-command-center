@@ -1384,12 +1384,9 @@ async function handleRequest(request, env, ctx) {
         if (typeof p.jockey === "string") note.jockey = p.jockey;
         if (typeof p.horse === "string") note.horse = p.horse;
         if (typeof p.date === "string") note.date = p.date;
-        // Lets the one-off Breeders' Cup digest script (automation/
-        // breeders-cup-email/send_bc_preentry_digest.py) mark a note
-        // "digested" the same way runEntryAlerts() does for the real daily
-        // entry-alert emails, so the "NEW" badge (see ribbon-building code
-        // near PODCAST_ANALYST_NAMES) only shows a quote once, ever,
-        // regardless of which of the two email paths sent it first.
+        // Lets a script mark a note "digested" the same way runEntryAlerts()
+        // does, so the "NEW" badge (see ribbon-building code near
+        // PODCAST_ANALYST_NAMES) only shows a quote once.
         if (typeof p.digestedAt === "string") note.digestedAt = p.digestedAt;
         patched++;
       }
@@ -2195,47 +2192,8 @@ async function handleRequest(request, env, ctx) {
       return json(result, 200, { "Cache-Control": "no-store" });
     }
 
-    // Manual triggers for jobs #28-31's server-side migrations — same
-    // reasoning as /debug-run-bloodhorse above.
-    if (url.pathname === "/debug-run-stable-tour-feed" && request.method === "GET") {
-      const result = await runStableTourFeedImport(env);
-      await recordPipelineRun(env, "stabletourfeed", { ok: true, summary: result });
-      return json(result, 200, { "Cache-Control": "no-store" });
-    }
-    if (url.pathname === "/debug-run-tdn-notebook" && request.method === "GET") {
-      const result = await runTdnNotebookImport(env);
-      await recordPipelineRun(env, "tdnnotebook", { ok: true, summary: result });
-      return json(result, 200, { "Cache-Control": "no-store" });
-    }
-    if (url.pathname === "/debug-run-hrn-news" && request.method === "GET") {
-      const result = await runHrnNewsImport(env);
-      await recordPipelineRun(env, "hrnnews", { ok: true, summary: result });
-      return json(result, 200, { "Cache-Control": "no-store" });
-    }
-    // Manual trigger for job #32's runSkySportsImport() — same reasoning as
-    // /debug-run-bloodhorse above.
-    if (url.pathname === "/debug-run-skysports" && request.method === "GET") {
-      const result = await runSkySportsImport(env);
-      await recordPipelineRun(env, "skysports", { ok: true, summary: result });
-      return json(result, 200, { "Cache-Control": "no-store" });
-    }
-    // One-time repair tool for this job's own rollout: the very first live
-    // run (before skysportsTitleHorseGuess()'s venue-prefix fix shipped)
-    // marked every article it checked as "seen" despite extracting zero
-    // real quotes from any of them — the same "an article that yielded
-    // nothing today won't yield anything on a re-check either" seen-flag
-    // logic that's normally correct instead blocked the fix from ever being
-    // verified against real data. Clears every skysports:seen:* key so the
-    // next run (or a fresh GET /debug-run-skysports) re-checks the same
-    // batch of articles with the fix in place. Safe to re-run; a no-op once
-    // there's nothing left to clear.
-    if (url.pathname === "/debug-reset-skysports-seen" && request.method === "GET") {
-      const listed = await env.STABLE_KV.list({ prefix: "skysports:seen:" });
-      await Promise.all(listed.keys.map((k) => env.STABLE_KV.delete(k.name)));
-      return json({ cleared: listed.keys.length }, 200, { "Cache-Control": "no-store" });
-    }
-    // Same reasoning as /debug-reset-skysports-seen above, for the other
-    // four sources widened 2026-11-13 (known-horse fallback + more quote
+    // Clears the "already seen" markers for the four sources widened
+    // 2026-11-13 (known-horse fallback + more quote
     // formats) — every article those jobs already walked past under the
     // OLD narrower extraction got permanently marked seen despite the new
     // logic now being able to find a real quote in some of them. One combined
@@ -2346,43 +2304,10 @@ async function handleRequest(request, env, ctx) {
       }
     }
 
-    // Generic relay: sends whatever {to, subject, html} the caller provides
-    // through Resend, using this Worker's own RESEND_API_KEY so a one-off
-    // script never needs that secret locally. Added 2026-10-24 for the
-    // Breeders' Cup pre-entry digest emails (a temporary, non-recurring
-    // need — see automation/breeders-cup-email/), since every other email
-    // route here is hardwired to the real-drawn-entries data model and BC's
-    // pre-entries don't fit that shape. No passphrase, same as every other
-    // route on this Worker (removed project-wide 2026-10-07) — this is a
-    // team-only tool, not a public endpoint to harden.
-    if (url.pathname === "/send-custom-email" && request.method === "POST") {
-      try {
-        const payload = await request.json();
-        const to = Array.isArray(payload.to) ? payload.to : NOTIFY_EMAILS;
-        if (!payload.subject || !payload.html) {
-          return json({ error: "Both 'subject' and 'html' are required." }, 400);
-        }
-        const res = await fetch("https://api.resend.com/emails", {
-          method: "POST",
-          headers: { "Authorization": `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ from: RESEND_FROM_EMAIL, to, subject: payload.subject, html: payload.html }),
-        });
-        if (!res.ok) {
-          const body = await res.text().catch(() => "");
-          return json({ error: `Resend HTTP ${res.status}: ${body.slice(0, 300)}` }, 502);
-        }
-        const body = await res.json().catch(() => ({}));
-        return json({ sentTo: to, resendId: body.id || null }, 200, { "Cache-Control": "no-store" });
-      } catch (err) {
-        return json({ error: `Custom email failed: ${err.message}` }, 500);
-      }
-    }
-
     // Exposes the merged horse -> recaps index (readAllRecapIndexes, the
     // same data runEntryAlerts()/collectTodaysRaceGroupsForPreview() use
     // internally) over HTTP, with each entry's full-card recap already
-    // resolved and attached — added 2026-10-24 alongside /send-custom-email
-    // for the same Breeders' Cup one-off (see automation/breeders-cup-email/):
+    // resolved and attached — added 2026-10-24:
     // a local script has no way to read this Worker's own KV directly, so
     // this does the same two-step lookup runEntryAlerts() does (per-horse
     // recap index, then the raceday record's fullCardRecap for each
@@ -7075,49 +7000,6 @@ const STYLED_DIGEST_TRACK_THEME = {
   parx: { accent: "#e22439", bg: "#fef7f7", ink: "#2e1418", dim: "#8a5c62", hairline: "#ecdbdd" },
 };
 
-// Breeders' Cup race days at Keeneland get the event's own purple branding
-// instead of Keeneland's house green once the real card is drawn and these
-// horses flow through the normal entry-alert pipeline — a global marquee
-// event, not "just another day at Keeneland." Accent sampled directly from
-// breederscup.com's own rendered page (#512d6d, the dominant real color
-// across its header/nav/links — not a generic invented purple); bg/ink/dim/
-// hairline reused from the Fair Grounds theme above, the only other theme
-// already in this same purple family, rather than hand-deriving a second
-// set. Hardcoded to the two actual 2026 dates — one-off per project
-// convention (BREEDERS_CUP_2026 in index.html, the pre-entry digest script),
-// not a generic "event override" system.
-const BREEDERS_CUP_2026_DATES = new Set(["2026-10-30", "2026-10-31"]);
-const BREEDERS_CUP_THEME = { accent: "#512d6d", bg: "#faf7fd", ink: "#201530", dim: "#7a6b8a", hairline: "#e6ddf0" };
-
-// Official stakes names, by date then race number — race numbers alone
-// aren't unique across the two days (both have a "Race 6", a different
-// race each day), so this keys on both. Copied from BREEDERS_CUP_2026 in
-// index.html (the same pre-entry data this project already verified
-// against the real condition book) rather than trusting SmartPony's entries
-// feed to carry the full sponsor-prefixed stakes name once the card is
-// drawn — regular tracks' entries data doesn't reliably have this at all,
-// which is why this is BC-specific rather than a generic "race name" field.
-const BREEDERS_CUP_RACE_NAMES = {
-  "2026-10-30": {
-    6: "Breeders' Cup Juvenile Turf Sprint",
-    7: "Breeders' Cup Juvenile Fillies",
-    8: "John Deere Breeders' Cup Juvenile Fillies Turf",
-    9: "FanDuel Breeders' Cup Juvenile",
-    10: "Brown Advisory Breeders' Cup Juvenile Turf",
-  },
-  "2026-10-31": {
-    4: "Breeders' Cup Filly & Mare Sprint",
-    5: "Prevagen Breeders' Cup Turf Sprint",
-    6: "Breeders' Cup Dirt Mile",
-    7: "Maker's Mark Breeders' Cup Filly & Mare Turf",
-    8: "Cygames Breeders' Cup Sprint",
-    9: "FanDuel Breeders' Cup Mile",
-    10: "Longines Breeders' Cup Distaff",
-    11: "Longines Breeders' Cup Turf",
-    12: "Longines Breeders' Cup Classic",
-  },
-};
-
 // Site-domain tag on a note (e.g. "drf.com") — derived from the note's own
 // stored link, same as index.html's stableNoteSiteLabel(). Only ever a
 // display addition; never stored, so it stays in sync automatically if a
@@ -7198,9 +7080,8 @@ function ribbonBlockHtml(hue, bodyTextColor, icon, label, badgeHtml, bodyHtml, b
 }
 
 function buildStyledEntryDigestEmail(track, trackLabel, date, raceGroups, { isTest = false, cardLabel = "today" } = {}) {
-  const isBreedersCupDay = track === "keeneland" && BREEDERS_CUP_2026_DATES.has(date);
-  const theme = isBreedersCupDay ? BREEDERS_CUP_THEME : (STYLED_DIGEST_TRACK_THEME[track] || STYLED_DIGEST_TRACK_THEME.saratoga);
-  const displayLabel = isBreedersCupDay ? "Breeders' Cup" : trackLabel;
+  const theme = STYLED_DIGEST_TRACK_THEME[track] || STYLED_DIGEST_TRACK_THEME.saratoga;
+  const displayLabel = trackLabel;
   const horseCount = raceGroups.reduce((sum, g) => sum + g.horses.length, 0);
   const dateLabel = formatEmailDateLabel(date);
   const subject = `${isTest ? "TEST — " : ""}GiddyUpQuotes — ${displayLabel} Edition — ${horseCount} horse${horseCount === 1 ? "" : "s"} ${cardLabel} (${dateLabel})`;
@@ -7217,11 +7098,10 @@ function buildStyledEntryDigestEmail(track, trackLabel, date, raceGroups, { isTe
   // `<a name="...">` — the older HTML4 anchor convention most webmail
   // clients (Gmail included) still honor for jump links.
   const raceAnchorId = (raceNumber) => `race-${raceNumber}`;
-  const bcRaceName = (raceNumber) => (isBreedersCupDay ? BREEDERS_CUP_RACE_NAMES[date]?.[raceNumber] : null) || null;
   const tocHtml = raceGroups.length > 1
     ? `<div style="padding:10px 30px 14px; text-align:center; border-bottom:1px solid ${theme.hairline};">
          <span style="display:block; font-family:Arial,Helvetica,sans-serif; font-weight:700; font-size:9px; letter-spacing:0.08em; text-transform:uppercase; color:${theme.dim}; margin-bottom:6px;">Jump to a race</span>
-         ${raceGroups.map(({ race }) => `<a href="#${raceAnchorId(race.raceNumber)}" title="${escapeHtmlForEmail(bcRaceName(race.raceNumber) || "")}" style="display:inline-block; font-family:Arial,Helvetica,sans-serif; font-weight:700; font-size:11px; color:${theme.accent}; background:${theme.hairline}; text-decoration:none; padding:3px 10px; border-radius:10px; margin:2px 3px;">R${escapeHtmlForEmail(String(race.raceNumber))}</a>`).join("")}
+         ${raceGroups.map(({ race }) => `<a href="#${raceAnchorId(race.raceNumber)}" style="display:inline-block; font-family:Arial,Helvetica,sans-serif; font-weight:700; font-size:11px; color:${theme.accent}; background:${theme.hairline}; text-decoration:none; padding:3px 10px; border-radius:10px; margin:2px 3px;">R${escapeHtmlForEmail(String(race.raceNumber))}</a>`).join("")}
        </div>`
     : "";
   const racesHtml = raceGroups.map(({ race, horses }) => {
@@ -7229,9 +7109,6 @@ function buildStyledEntryDigestEmail(track, trackLabel, date, raceGroups, { isTe
     const conditionsBits = [race.purse, race.raceType].filter(Boolean).join(" ");
     const distBits = [race.distanceLabel, race.surface].filter(Boolean).join(" · ");
     const raceTag = [`RACE ${race.raceNumber}`, postTime, conditionsBits, distBits].filter(Boolean).join(" · ");
-    const raceNameHtml = bcRaceName(race.raceNumber)
-      ? `<div style="font-family:Georgia,'Times New Roman',serif; font-weight:700; font-size:16px; color:${theme.accent}; margin-bottom:6px;">${escapeHtmlForEmail(bcRaceName(race.raceNumber))}</div>`
-      : "";
     const horsesHtml = horses.map(({ horse, notes, recaps }, horseIdx) => {
       const badge = horse.postPosition ? ppBadgeHtmlEmail(horse.postPosition, horse.alsoEligible) : "";
       // Quote/Race Recap/Full Card Recap all share one "ribbon header + tinted
@@ -7326,7 +7203,6 @@ function buildStyledEntryDigestEmail(track, trackLabel, date, raceGroups, { isTe
     return `
       <div id="${raceAnchorId(race.raceNumber)}" style="padding:16px 30px; border-bottom:1px solid ${theme.hairline};">
         <a name="${raceAnchorId(race.raceNumber)}"></a>
-        ${raceNameHtml}
         <span style="display:inline-block; font-family:Arial,Helvetica,sans-serif; font-weight:700; font-size:11px; letter-spacing:0.06em; background:${theme.accent}; color:#ffffff; padding:3px 9px; border-radius:3px; margin-bottom:10px;">${escapeHtmlForEmail(raceTag)}</span>
         ${horsesHtml}
       </div>
