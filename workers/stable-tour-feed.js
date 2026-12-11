@@ -920,6 +920,12 @@ async function handleRequest(request, env, ctx) {
       const source = (body.source || "manual").trim();
       const state = await readTrainersAndMeta(env);
       const exists = state.trainers.some(t => t.toLowerCase() === name.toLowerCase());
+      // 2026-12-11 guard (adds nothing, deletes nothing): an importer can't put
+      // something that isn't a person's first-and-last name on the roster. A
+      // person typing a name in (source "manual") is never second-guessed.
+      if (!exists && source !== "manual" && !isPlausiblePersonName(name)) {
+        return json({ skipped: true, reason: "not a plausible full person name", name, trainers: state.trainers, trainerMeta: state.trainerMeta }, 200, { "Cache-Control": "no-store" });
+      }
       if (!exists) {
         state.trainers.push(name);
         state.trainerMeta[name] = { source, addedAt: new Date().toISOString() };
@@ -950,8 +956,10 @@ async function handleRequest(request, env, ctx) {
       // five auto-import jobs each calling this on every page load AND every
       // 6 hours adds up fast when every single one of those calls is a
       // guaranteed write regardless of whether anything actually changed.
+      const skippedNames = [];
       for (const name of names) {
         const exists = state.trainers.some(t => t.toLowerCase() === name.toLowerCase());
+        if (!exists && source !== "manual" && !isPlausiblePersonName(name)) { skippedNames.push(name); continue; } // 2026-12-11 guard
         if (!exists) {
           state.trainers.push(name);
           state.trainerMeta[name] = { source, addedAt: new Date().toISOString() };
@@ -964,7 +972,7 @@ async function handleRequest(request, env, ctx) {
         await env.STABLE_KV.put("trainerMeta", JSON.stringify(state.trainerMeta));
         await bumpDataVersion(env);
       }
-      return json({ trainers: state.trainers, trainerMeta: state.trainerMeta }, 200, { "Cache-Control": "no-store" });
+      return json({ trainers: state.trainers, trainerMeta: state.trainerMeta, skipped: skippedNames }, 200, { "Cache-Control": "no-store" });
     }
 
     if (url.pathname === "/trainers" && request.method === "DELETE") {
@@ -995,6 +1003,9 @@ async function handleRequest(request, env, ctx) {
       const source = (body.source || "manual").trim();
       const state = await readJockeysAndMeta(env);
       const exists = state.jockeys.some(j => j.toLowerCase() === name.toLowerCase());
+      if (!exists && source !== "manual" && !isPlausiblePersonName(name)) { // 2026-12-11 guard, see POST /trainers
+        return json({ skipped: true, reason: "not a plausible full person name", name, jockeys: state.jockeys, jockeyMeta: state.jockeyMeta }, 200, { "Cache-Control": "no-store" });
+      }
       if (!exists) {
         state.jockeys.push(name);
         state.jockeyMeta[name] = { source, addedAt: new Date().toISOString() };
@@ -1017,8 +1028,10 @@ async function handleRequest(request, env, ctx) {
       const source = (body.source || "manual").trim();
       const state = await readJockeysAndMeta(env);
       let added = 0;
+      const skippedNames = [];
       for (const name of names) {
         if (state.jockeys.some((j) => j.toLowerCase() === name.toLowerCase())) continue;
+        if (source !== "manual" && !isPlausiblePersonName(name)) { skippedNames.push(name); continue; } // 2026-12-11 guard
         state.jockeys.push(name);
         state.jockeyMeta[name] = { source, addedAt: new Date().toISOString() };
         added++;
@@ -1029,7 +1042,7 @@ async function handleRequest(request, env, ctx) {
         await env.STABLE_KV.put("jockeyMeta", JSON.stringify(state.jockeyMeta));
         await bumpDataVersion(env);
       }
-      return json({ added, jockeys: state.jockeys, jockeyMeta: state.jockeyMeta }, 200, { "Cache-Control": "no-store" });
+      return json({ added, skipped: skippedNames, jockeys: state.jockeys, jockeyMeta: state.jockeyMeta }, 200, { "Cache-Control": "no-store" });
     }
 
     if (url.pathname === "/jockeys" && request.method === "DELETE") {
@@ -1244,6 +1257,7 @@ async function handleRequest(request, env, ctx) {
 
     if (url.pathname === "/notes" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
+      await scrubUnverifiedSpeakers(env, body);
       // See TRAINER_DENYLIST's own comment — rewrites a known-fake trainer
       // string ("Bill Mott" -> "William Mott") or drops it to untracked
       // ("The Little Guys" -> "", same as a manual note with no trainer
@@ -1267,7 +1281,10 @@ async function handleRequest(request, env, ctx) {
       // (see readState()'s own comment), so both fields go in the dedup key
       // even though only one is ever populated on a given note.
       if (body.link) {
-        const dup = notes.find(n => n.trainer === body.trainer && n.jockey === body.jockey && n.horse === body.horse && normalizeLinkForDedup(n.link) === normalizeLinkForDedup(body.link));
+        // `|| ""` on both sides: a caller that leaves `jockey` out sends
+        // undefined, which never equals the stored "" — so retries used to
+        // save a second copy instead of matching the first.
+        const dup = notes.find(n => (n.trainer || "") === (body.trainer || "") && (n.jockey || "") === (body.jockey || "") && n.horse === body.horse && normalizeLinkForDedup(n.link) === normalizeLinkForDedup(body.link));
         if (dup) return json({ note: dup, duplicate: true }, 200, { "Cache-Control": "no-store" });
       }
       const note = {
@@ -1322,9 +1339,13 @@ async function handleRequest(request, env, ctx) {
         // attributed auto-import (real post-race interview quotes) isn't
         // silently dropped by a check written before jockeys existed here.
         if (item.trainer) item.trainer = sanitizeDenylistedTrainer(item.trainer) || "";
-        if ((!item.trainer && !item.jockey) || !item.horse || !item.note) continue;
+        // 2026-12-11: an implausible, unrostered speaker is blanked, and the
+        // quote is then KEPT on its horse (previously a blank trainer+jockey
+        // meant the item was silently skipped).
+        const scrubbed = await scrubUnverifiedSpeakers(env, item);
+        if ((!item.trainer && !item.jockey && !scrubbed) || !item.horse || !item.note) continue;
         if (item.link) {
-          const dup = notes.find(n => n.trainer === item.trainer && n.jockey === item.jockey && n.horse === item.horse && normalizeLinkForDedup(n.link) === normalizeLinkForDedup(item.link));
+          const dup = notes.find(n => (n.trainer || "") === (item.trainer || "") && (n.jockey || "") === (item.jockey || "") && n.horse === item.horse && normalizeLinkForDedup(n.link) === normalizeLinkForDedup(item.link));
           if (dup) { results.push({ note: dup, duplicate: true }); continue; }
         }
         const note = {
@@ -3121,6 +3142,27 @@ function plausibleSpeakerOrEmpty(name, roster) {
   if (isPlausiblePersonName(n)) return n;
   const low = stripDiacritics(n).toLowerCase();
   return (roster || []).some((r) => stripDiacritics(r).toLowerCase() === low) ? n : "";
+}
+
+// For the note-writing routes: if `item` names a trainer or jockey that isn't
+// on the roster AND can't be a person's full name, blank that field so the
+// note is kept on its horse instead of carrying a junk name no roster knows
+// about. Never touches a name that IS on the roster, and never touches a
+// note a person wrote by hand (no autoImported flag). Reads the roster only
+// when a suspicious name turns up. Returns true when it blanked something.
+async function scrubUnverifiedSpeakers(env, item) {
+  if (!item || !item.autoImported) return false;
+  let scrubbed = false;
+  for (const [field, kvKey] of [["trainer", "trainers"], ["jockey", "jockeys"]]) {
+    const name = String(item[field] || "").trim();
+    if (!name || isPlausiblePersonName(name)) continue;
+    const raw = await env.STABLE_KV.get(kvKey);
+    const roster = raw ? JSON.parse(raw) : [];
+    if (roster.some((r) => r === name)) continue;
+    item[field] = "";
+    scrubbed = true;
+  }
+  return scrubbed;
 }
 
 // See index.html's resolveTrackedTrainer() for the full reasoning,
@@ -9917,7 +9959,10 @@ async function runNyraNewsImport(env, { force = false } = {}) {
           // untracked-mentions review list below for visibility, even
           // though it's no longer blocking the note from being written.
           const rawName = section.trainerName || section.jockeyName;
-          if (section.role === "jockey") {
+          if (!isPlausiblePersonName(rawName)) {
+            // 2026-12-11 guard: not a person's full name — keep the quote on
+            // the horse with no trainer/jockey, add nothing to a roster.
+          } else if (section.role === "jockey") {
             if (!jockeys.some((j) => j.toLowerCase() === rawName.toLowerCase())) {
               jockeys.push(rawName);
               jockeyState.jockeyMeta = jockeyState.jockeyMeta || {};
@@ -10279,7 +10324,7 @@ function autoTrackUnverifiedSection(state, section, sourceTag) {
   if (section.verified !== false) return false;
   const isJockey = !!section.jockeyName;
   const name = isJockey ? section.jockeyName : section.trainerName;
-  if (!name) return false;
+  if (!name || !isPlausiblePersonName(name)) return false;
   const list = isJockey ? state.jockeys : state.trainers;
   if (list.some((n) => n.toLowerCase() === name.toLowerCase())) return false;
   list.push(name);
@@ -11087,7 +11132,7 @@ async function runTdnNotebookImport(env) {
           if (autoTrackUnverifiedSection(state, { trainerName: section.trainerName, verified: false }, "tdnnotebook-auto-unverified")) {
             rosterChanged = true;
           }
-          matchedTrainer = section.trainerName;
+          matchedTrainer = isPlausiblePersonName(section.trainerName) ? section.trainerName : "";
         }
         for (const horseName of section.horseNames || []) {
           const seenKey = tdnNotebookSeenKvKey(article.link, matchedTrainer || matchedJockey, horseName);
@@ -11181,7 +11226,7 @@ async function runHrnNewsImport(env) {
           if (autoTrackUnverifiedSection(state, { trainerName: section.trainerName, verified: false }, "hrn-auto-unverified")) {
             rosterChanged = true;
           }
-          matchedTrainer = section.trainerName;
+          matchedTrainer = isPlausiblePersonName(section.trainerName) ? section.trainerName : "";
         }
         for (const horseName of section.horseNames || []) {
           const seenKey = hrnSeenKvKey(article.link, matchedTrainer || matchedJockey, horseName);
@@ -11402,7 +11447,10 @@ async function runSmartPonyImport(env) {
         // exact person trains this horse, vs. just the quote's own byline)
         // so the Sunday audit can filter straight to the riskier ones
         // instead of re-checking everything blind.
-        matchedTrainer = q.trainerName;
+        // 2026-12-11 guard: a byline that can't be a person's first-and-last
+        // name ("Casse", "Brown", "Phil (Peters)") never earns a roster entry;
+        // the quote is kept on the horse with no trainer instead.
+        matchedTrainer = isPlausiblePersonName(q.trainerName) ? q.trainerName : "";
         // Confirmed real bug 2026-11-02: this push had NO existence check at
         // all — resolveTracked() returning null here doesn't mean the name
         // is truly new, it can also mean the roster already has enough
@@ -11413,7 +11461,7 @@ async function runSmartPonyImport(env) {
         // "Aidan O'Brien" alone reached ~30 copies this way. Guard with the
         // same normalized-spelling check so a dirty roster can't keep
         // growing dirtier.
-        if (!state.trainers.some((t) => stripDiacritics(t).toLowerCase() === stripDiacritics(matchedTrainer).toLowerCase())) {
+        if (matchedTrainer && !state.trainers.some((t) => stripDiacritics(t).toLowerCase() === stripDiacritics(matchedTrainer).toLowerCase())) {
           state.trainers.push(matchedTrainer);
           state.trainerMeta[matchedTrainer] = {
             source: q.entriesConfirmedTrainer ? "smartpony-auto-confirmed" : "smartpony-auto-unverified",
@@ -11432,7 +11480,7 @@ async function runSmartPonyImport(env) {
       // looks for, so every one of those legitimate, already-correct
       // rewrites was being caught here and silently discarded. Skip the
       // guard entirely for anything already verified that way.
-      if (!q.reattributedFromRaceEntries && smartPonyQuoteMisattributed(q.text, matchedTrainer)) {
+      if (matchedTrainer && !q.reattributedFromRaceEntries && smartPonyQuoteMisattributed(q.text, matchedTrainer)) {
         skippedMisattributed++;
         seenKeysToWrite.push(seenKey);
         continue; // embedded speaker doesn't match the credited trainer — see smartPonyQuoteMisattributed()'s own comment
@@ -11597,7 +11645,10 @@ async function runSmartPonyFullSweep(env, { reset = false } = {}) {
         // catch-up, so recovering previously-untracked-trainer quotes is
         // the whole point of running this. See autoTrackUnverifiedSection()
         // and runSmartPonyImport()'s own comment for the full reasoning.
-        matchedTrainer = q.trainerName;
+        // 2026-12-11 guard: a byline that can't be a person's first-and-last
+        // name ("Casse", "Brown", "Phil (Peters)") never earns a roster entry;
+        // the quote is kept on the horse with no trainer instead.
+        matchedTrainer = isPlausiblePersonName(q.trainerName) ? q.trainerName : "";
         // Confirmed real bug 2026-11-02: this push had NO existence check at
         // all — resolveTracked() returning null here doesn't mean the name
         // is truly new, it can also mean the roster already has enough
@@ -11608,7 +11659,7 @@ async function runSmartPonyFullSweep(env, { reset = false } = {}) {
         // "Aidan O'Brien" alone reached ~30 copies this way. Guard with the
         // same normalized-spelling check so a dirty roster can't keep
         // growing dirtier.
-        if (!state.trainers.some((t) => stripDiacritics(t).toLowerCase() === stripDiacritics(matchedTrainer).toLowerCase())) {
+        if (matchedTrainer && !state.trainers.some((t) => stripDiacritics(t).toLowerCase() === stripDiacritics(matchedTrainer).toLowerCase())) {
           state.trainers.push(matchedTrainer);
           state.trainerMeta[matchedTrainer] = {
             source: q.entriesConfirmedTrainer ? "smartpony-auto-confirmed" : "smartpony-auto-unverified",
@@ -11620,7 +11671,7 @@ async function runSmartPonyFullSweep(env, { reset = false } = {}) {
         trainersAdded++;
         trainersChanged = true;
       }
-      if (!q.reattributedFromRaceEntries && smartPonyQuoteMisattributed(q.text, matchedTrainer)) {
+      if (matchedTrainer && !q.reattributedFromRaceEntries && smartPonyQuoteMisattributed(q.text, matchedTrainer)) {
         skippedMisattributed++;
         seenKeysToWrite.push(seenKey);
         continue;
@@ -11725,7 +11776,7 @@ async function auditSmartPonyQuoteBacklog(env) {
       untrackedTrainerCounts[q.trainerName] = bucket;
       continue;
     }
-    if (!q.reattributedFromRaceEntries && smartPonyQuoteMisattributed(q.text, matchedTrainer)) {
+    if (matchedTrainer && !q.reattributedFromRaceEntries && smartPonyQuoteMisattributed(q.text, matchedTrainer)) {
       misattributedSkipped++;
       continue;
     }
