@@ -52,6 +52,11 @@ Extract every direct quote that is about a specific, named racehorse. For each o
   the same horse in this story, return them as ONE item joined with " […] " in story order. Do not
   paraphrase, add words, or include the attribution ("Ennis said").
 
+Pronouns matter: when a quote says "him"/"her"/"he"/"she", resolve it to the horse the speaker
+actually means in context (a story can discuss two horses in one paragraph); if it is not clear,
+skip the quote rather than guess. Skip quotes about long-dead or retired-historic horses told as
+history, and commentary about the horse market or a sale as a business.
+
 Skip: quotes that are not about a specific horse (industry news, rules, business, a person's
 career, sales commentary about the market, tweets and social posts); anything not a direct quote;
 and quotes whose speaker you cannot identify at all. Be careful that quotes in a story about
