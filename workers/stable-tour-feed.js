@@ -2557,7 +2557,7 @@ async function handleRequest(request, env, ctx) {
         const state = await readNotesAndTrainers(env);
         const trackedLastNames = new Set(state.trainers.map(lastNameKey));
         const untrackedHorseNames = new Set(
-          state.notes.filter((n) => !n.trainer && n.horse).map((n) => stripHorseCountrySuffix(n.horse.trim().toLowerCase()))
+          state.notes.filter((n) => !n.trainer && n.horse).map((n) => horseMatchKey(n.horse))
         );
         const recapIndex = await readAllRecapIndexes(env);
         const sourceType = ENTRIES_SOURCE_BY_TRACK[track];
@@ -2577,7 +2577,7 @@ async function handleRequest(request, env, ctx) {
             // hasUntrackedNote are still reported below since they're
             // useful diagnostic signal for "why didn't X have a note".
             const trainerTracked = !!(horse.trainer && trackedLastNames.has(lastNameKey(horse.trainer)));
-            const hasUntrackedNote = untrackedHorseNames.has(stripHorseCountrySuffix((horse.name || "").trim().toLowerCase()));
+            const hasUntrackedNote = untrackedHorseNames.has(horseMatchKey(horse.name || ""));
             const recaps = recapIndex[normalizeHorseNameForRecap(horse.name)] || [];
             const notes = notesForHorse(state.notes, horse.trainer, horse.name);
             horses.push({
@@ -3130,6 +3130,47 @@ function sanitizeDenylistedTrainer(trainer) {
 
   if (key === "the little guys") return null;
   return trainer;
+}
+
+// Name-shape guard for anything about to be AUTO-ADDED to the trainer/jockey
+// roster, or written onto a note as an unverified speaker (2026-12-11, after
+// the weekly audit found ~90 junk roster entries: bare surnames and first
+// names ("Brown", "Chris"), parenthetical placeholders ("unclear (Ty)",
+// "Horacio (trainer)"), organizations and domains ("Hong Kong Jockey Club",
+// "Godolphin.com"). Auto-add stays open to every real full name — the user's
+// 2026-10-11 policy — but a string that can't be a person's first-and-last
+// name never earns a roster entry; its quote is kept on the horse with no
+// trainer instead (same "the horse is the most important" rule as
+// /trainers/unassign). Only ever applied to NEW names from a non-manual
+// source: a name already on the roster, or one a person typed in, is left
+// alone no matter its shape.
+const NON_PERSON_NAME_RE = /\b(unclear|unknown|likely|possibly|probably|addressed|referred|relay|trainer|jockey|owner|breeder|club|racing|stable|stables|farm|farms|stud|bloodstock|association|commission|network|llc|inc|group|partners|syndicate|thoroughbreds?|hbpa|nyra|staff|team|connections)\b/i;
+function isPlausiblePersonName(name) {
+  // A trailing ", Jr." / ", III" is a normal way to write a suffix — drop
+  // the comma so it isn't read as a "Last, First" or list separator.
+  const s = String(name || "").trim().replace(/,\s+(Jr|Sr|II|III|IV)\.?$/i, " $1");
+  if (!s || s.length > 50) return false;
+  if (/[()\[\]{}<>\d@\/\\:;,!?&]/.test(s)) return false;
+  if (/\.(com|net|org|co|tv)\b/i.test(s)) return false;
+  if (NON_PERSON_NAME_RE.test(s)) return false;
+  const toks = s.split(/\s+/);
+  if (toks.length < 2 || toks.length > 5) return false;
+  // A token is letters with ' ’ . - inside it, optionally wrapped in quotes
+  // for a nickname ('Shug', "Dave").
+  if (!toks.every((t) => /^["'‘“]?[\p{L}][\p{L}'’.\-]*["'’”]?$/u.test(t))) return false;
+  const letters = s.replace(/[^\p{L}]/gu, "").length;
+  return letters >= 5;
+}
+// What to store for a speaker name that came from an unverified source:
+// the name itself when it's on the given roster or plausibly a person, else
+// "" (the note is kept, just unattributed). `roster` is the list the name
+// would join (trainers or jockeys).
+function plausibleSpeakerOrEmpty(name, roster) {
+  const n = String(name || "").trim();
+  if (!n) return "";
+  if (isPlausiblePersonName(n)) return n;
+  const low = stripDiacritics(n).toLowerCase();
+  return (roster || []).some((r) => stripDiacritics(r).toLowerCase() === low) ? n : "";
 }
 
 // See index.html's resolveTrackedTrainer() for the full reasoning,
@@ -6782,12 +6823,20 @@ function stripHorseCountrySuffix(name) {
 // much of SmartPony's data) write "Howard’s Hope", entries cards write
 // "Howard's Hope" — confirmed 2026-09-25 that 114 stored notes used the
 // curly form and so never matched an entry or an alert email.
+// Spaces and punctuation are ignored too (2026-12-11): audit found 26 horses
+// / 233 notes split across spellings that differ only by a space or mark —
+// "Tam Tam" vs "TamTam", "U.S.S. Valor" vs "USS Valor", "Far Bridge" vs
+// "Farbridge", "Serena's Ghost" vs "Serenas Ghost" — so the entry never saw
+// the other spelling's notes. Tested against 5,419 real horse names (the
+// SmartPony horse list, the recap index and every note): the rule merges 46
+// pairs, all plainly the same horse, and never two different horses.
 function horseMatchKey(name) {
-  return stripHorseCountrySuffix(name.trim().toLowerCase().replace(/[’‘ʼ]/g, "'"));
+  return stripHorseCountrySuffix(name.trim().toLowerCase().replace(/[’‘ʼ]/g, "'")).replace(/[^\p{L}\p{N}]/gu, "");
 }
 function notesForHorse(notes, trainer, horseName) {
   if (!horseName) return [];
   const wantHorse = horseMatchKey(horseName);
+  if (!wantHorse) return []; // a name with nothing but punctuation must not match every other such note
   const horseMatches = notes.filter((n) => n.horse && horseMatchKey(n.horse) === wantHorse);
   const untracked = horseMatches.filter((n) => !n.trainer);
   const tracked = horseMatches.filter((n) => n.trainer);
@@ -8723,6 +8772,20 @@ function extractNyraTitleHorse(title) {
   // net) since "A"/"An"/"The" alone can never legitimately be what's
   // left after the capitalized-word-run logic above, regardless of source.
   if (["a", "an", "the"].includes(guess.toLowerCase())) return null;
+  // Confirmed real (2026-12-11, BloodHorse): every headline of the form
+  // "... Breeders' Cup Classic" breaks at the apostrophe's lowercase "'s" run
+  // and produced the "horse" "Cup", "Cup Classic" or "Cup Dirt Mile" — one
+  // roundup alone filed 8 quotes about several different horses under it.
+  // Same family: "Grade 3 Winner ..." -> "Grade", a jockey's possessive
+  // ("Saez's 11 Wins ...") and a bare section label ("Broadcast"). None of
+  // these can be what's left of a real horse's name, so they're discarded —
+  // the article's quotes are skipped rather than filed under a made-up horse.
+  // "Cup ..." only ever comes from a "Breeders' Cup ..." headline; the other
+  // words are rejected only when they ARE the whole guess, so a real horse
+  // like "Classic Q" still passes.
+  if (/^cup\b/i.test(guess)) return null;
+  if (/^(grade|group|stakes|classic|derby|oaks|handicap|broadcast|breeders)$/i.test(guess)) return null;
+  if (/^[^\s]+['’]s$/.test(guess)) return null;
   return guess;
 }
 
@@ -10267,6 +10330,15 @@ function extractGenericQuoteSections(paragraphs, titleHorseGuess, trackedTrainer
         // the rest of this function's "don't guess further" posture).
         resolved = name;
         verified = false;
+        // 2026-12-11: a speaker that can't be a person's full name (a bare
+        // surname or first name — "Brown", "Chris" — or a placeholder) must
+        // not become a roster entry or a note label: the quote is kept on
+        // the horse with no trainer/jockey, and the speaker's label stays in
+        // the text. verified=true so no caller auto-tracks it.
+        if (!isPlausiblePersonName(name)) {
+          role = "unattributed";
+          verified = true;
+        }
       }
       // Known accepted limitation, not a bug: every quote found anywhere in
       // the article gets attached to the ONE lead horse from the headline —
@@ -10277,7 +10349,7 @@ function extractGenericQuoteSections(paragraphs, titleHorseGuess, trackedTrainer
       // misfile that second quote under the lead horse. Accepted for now
       // given this source's unverified-in-advance structure; revisit if it
       // turns out to happen often once this is actually running.
-      const key = `${role}:${lastNameKey(resolved)}`;
+      const key = role === "unattributed" ? `unattributed:${resolved.toLowerCase()}` : `${role}:${lastNameKey(resolved)}`;
       if (!sections[key]) sections[key] = { role, name: resolved, verified, parts: [] };
       sections[key].parts.push(quote);
     }
@@ -10287,7 +10359,7 @@ function extractGenericQuoteSections(paragraphs, titleHorseGuess, trackedTrainer
     jockeyName: s.role === "jockey" ? s.name : null,
     verified: s.verified,
     horseNames: [titleHorseGuess],
-    text: s.parts.join(" "),
+    text: s.role === "unattributed" ? `${s.name}: ${s.parts.join(" ")}` : s.parts.join(" "),
   }));
 }
 

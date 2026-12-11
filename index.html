@@ -10795,12 +10795,16 @@
   // Curly and straight apostrophes are the same horse — see the Worker's
   // horseMatchKey(): articles write "Howard’s Hope", entries cards write
   // "Howard's Hope".
+  // Spaces and punctuation are ignored too (2026-12-11) — see the Worker's
+  // horseMatchKey() for the audit behind it: "Tam Tam"/"TamTam",
+  // "U.S.S. Valor"/"USS Valor", "Far Bridge"/"Farbridge" are one horse.
   function horseMatchKey(name){
-    return stripHorseCountrySuffix(name.trim().toLowerCase().replace(/[’‘ʼ]/g, "'"));
+    return stripHorseCountrySuffix(name.trim().toLowerCase().replace(/[’‘ʼ]/g, "'")).replace(/[^\p{L}\p{N}]/gu, "");
   }
   function findHorseStableNotes(trainer, horseName){
     if (!horseName) return [];
     const wantHorse = horseMatchKey(horseName);
+    if (!wantHorse) return [];
     const horseMatches = stableNotes.filter(n => n.horse && horseMatchKey(n.horse) === wantHorse);
     const untracked = horseMatches.filter(n => !n.trainer);
     const tracked = horseMatches.filter(n => n.trainer);
