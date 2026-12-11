@@ -1,0 +1,65 @@
+name: Horse Racing Nation — quote import
+
+on:
+  schedule:
+    # Twice a day: 12:20 and 22:20 UTC (8:20am / 6:20pm Eastern during EDT).
+    # HRN posts ~20-30 stories a day; a run with nothing new exits in seconds.
+    - cron: "20 12,22 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Print what would be saved without writing anything"
+        type: boolean
+        default: true
+      only_article:
+        description: "Process just this article URL (optional)"
+        type: string
+        default: ""
+
+concurrency:
+  group: hrn-news
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: automation/hrn-news
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run the import
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '' }}
+          ONLY_ARTICLE: ${{ inputs.only_article }}
+        run: python run.py
+
+      - name: Commit updated state
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add state/processed_articles.json
+          if git diff --cached --quiet; then
+            echo "Nothing to commit."
+            exit 0
+          fi
+          git commit -m "Horse Racing Nation: update processed articles [skip ci]"
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push && exit 0
+            sleep 5
+          done
+          exit 1

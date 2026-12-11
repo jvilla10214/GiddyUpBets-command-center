@@ -11115,6 +11115,13 @@ function hrnSeenKvKey(link, trainer, horse) {
 async function runHrnNewsImport(env) {
   let checked = 0;
   let written = 0;
+  // Retired 2026-12-11: this regex/proximity extractor mislabeled horses and
+  // speakers (read "Innovative"/"Nearly" as horses, filed a Moore quote under
+  // the wrong horse) and found ~3 usable quotes in 45 articles. HRN is now
+  // imported by automation/hrn-news/ (GitHub Action, Claude extraction). The
+  // function stays as a no-op so trackedRun()'s health record still ticks.
+  return { checked, written, disabled: "replaced by automation/hrn-news" };
+  // eslint-disable-next-line no-unreachable
   try {
     const state = await readNotesTrainersAndJockeys(env);
     const notes = state.notes;
