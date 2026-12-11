@@ -142,6 +142,42 @@ def ensure_tracked(name, tracked_names, add_url, source_tag):
     return name
 
 
+_NON_PERSON_RE = re.compile(
+    r"\b(unclear|unknown|likely|possibly|probably|addressed|referred|relay|trainer|jockey|owner|breeder|club|racing|stable|"
+    r"stables|farm|farms|stud|bloodstock|association|commission|network|llc|inc|group|partners|syndicate|thoroughbreds?|"
+    r"hbpa|nyra|staff|team|connections)\b", re.I)
+
+
+def is_plausible_person_name(name):
+    """Python copy of the Worker's isPlausiblePersonName(): a first AND last
+    name, nothing in parentheses, no organization words. A bare "Chris" or
+    "Brown", or "unclear (Ty)", must never become a trainer/jockey roster
+    entry — the quote is still kept, on the horse (see write_video_notes)."""
+    s = re.sub(r",\s+(Jr|Sr|II|III|IV)\.?$", r" \1", (name or "").strip(), flags=re.I)
+    if not s or len(s) > 50:
+        return False
+    if re.search(r"[()\[\]{}<>\d@/\\:;,!?&]", s) or re.search(r"\.(com|net|org|co|tv)\b", s, re.I):
+        return False
+    if _NON_PERSON_RE.search(s):
+        return False
+    toks = s.split()
+    if not 2 <= len(toks) <= 5:
+        return False
+    if not all(re.fullmatch(r"[\"'‘“]?[^\W\d_][\w'’.\-]*[\"'’”]?", t) for t in toks):
+        return False
+    return len(re.sub(r"[^A-Za-zÀ-ɏ]", "", s)) >= 5
+
+
+def speaker_label(speaker, role):
+    """Label to put in front of a quote that is filed with no trainer/jockey,
+    so the reader still knows who is talking when the name is known."""
+    if speaker and speaker.lower() != "unclear":
+        return speaker
+    if role and role.lower() not in ("trainer", "jockey", "unclear", "other", ""):
+        return role.capitalize()
+    return ""
+
+
 def post_note(payload):
     r = requests.post(NOTES_URL, json=payload, timeout=30)
     r.raise_for_status()
@@ -191,31 +227,41 @@ def write_video_notes(video, entries):
         if not horse or "unclear" in horse.lower() or "/" in horse:
             skipped.append({"entry": entry, "reason": "no_clear_horse"})
             continue
-        if not speaker or speaker.lower() == "unclear":
-            skipped.append({"entry": entry, "reason": "no_clear_speaker"})
-            continue
-        if role not in ("trainer", "jockey"):
-            skipped.append({"entry": entry, "reason": "non_trainer_jockey_role"})
-            continue
 
-        try:
-            if role == "trainer":
-                resolved_name = ensure_tracked(
-                    speaker, tracked_trainers, TRAINERS_URL, config.TRAINER_SOURCE_TAG
-                )
-                if resolved_name not in tracked_trainers:
-                    tracked_trainers.append(resolved_name)
-                field_name, field_value = "trainer", resolved_name
-            else:
-                resolved_name = ensure_tracked(
-                    speaker, tracked_jockeys, JOCKEYS_URL, config.JOCKEY_SOURCE_TAG
-                )
-                if resolved_name not in tracked_jockeys:
-                    tracked_jockeys.append(resolved_name)
-                field_name, field_value = "jockey", resolved_name
-        except requests.HTTPError as e:
-            failed.append({"entry": entry, "error": f"auto-track failed: {e}"})
-            continue
+        # The horse is what matters (user, 2026-12-11): a quote about a clearly
+        # identified horse is kept even when we can't say who spoke. It used to
+        # be dropped for an unclear speaker (145 quotes) or an owner/agent
+        # speaker (37). Such a quote is filed with no trainer/jockey, with the
+        # speaker's label in front when we have one — the entry and the emails
+        # find notes by horse name, so it still lands on the right horse.
+        attributable = (
+            role in ("trainer", "jockey")
+            and bool(speaker)
+            and speaker.lower() != "unclear"
+            and is_plausible_person_name(speaker)
+        )
+        field_name, field_value, label = None, "", ""
+        if attributable:
+            try:
+                if role == "trainer":
+                    resolved_name = ensure_tracked(
+                        speaker, tracked_trainers, TRAINERS_URL, config.TRAINER_SOURCE_TAG
+                    )
+                    if resolved_name not in tracked_trainers:
+                        tracked_trainers.append(resolved_name)
+                    field_name, field_value = "trainer", resolved_name
+                else:
+                    resolved_name = ensure_tracked(
+                        speaker, tracked_jockeys, JOCKEYS_URL, config.JOCKEY_SOURCE_TAG
+                    )
+                    if resolved_name not in tracked_jockeys:
+                        tracked_jockeys.append(resolved_name)
+                    field_name, field_value = "jockey", resolved_name
+            except requests.HTTPError as e:
+                failed.append({"entry": entry, "error": f"auto-track failed: {e}"})
+                continue
+        else:
+            label = speaker_label(speaker, role)
 
         dedup_key = (horse.lower(), entry["timestamp"])
         idx = seen_counts[dedup_key]
@@ -226,8 +272,16 @@ def write_video_notes(video, entries):
             link += f"-{idx}"
 
         note_text = f"{entry['question']} {entry['quote']}".strip()
+        if label:
+            note_text = f"{label}: {note_text}"
+        # Both fields are always sent (empty when not attributed): the Worker
+        # de-dupes on (trainer, jockey, horse, link), and an omitted field is
+        # `undefined`, which never equals the stored "" — so a retry would
+        # have saved a second copy instead of being recognized as the same note.
         payload = {
-            field_name: field_value,
+            "trainer": "",
+            "jockey": "",
+            **({field_name: field_value} if field_name else {}),
             "horse": horse,
             "note": note_text,
             "link": link,

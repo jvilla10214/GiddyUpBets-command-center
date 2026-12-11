@@ -219,12 +219,47 @@ def write_paddock_notes(video, entries):
     }
 
 
+_NON_PERSON_RE = re.compile(
+    r"\b(unclear|unknown|likely|possibly|probably|addressed|referred|relay|trainer|jockey|owner|breeder|club|racing|stable|"
+    r"stables|farm|farms|stud|bloodstock|association|commission|network|llc|inc|group|partners|syndicate|thoroughbreds?|"
+    r"hbpa|nyra|staff|team|connections)\b", re.I)
+
+
+def is_plausible_person_name(name):
+    """Python copy of the Worker's isPlausiblePersonName(): a first AND last
+    name, nothing in parentheses, no organization words. A bare "Chris" or
+    "Brown", or "unclear (Ty)", must never become a trainer/jockey roster
+    entry — the quote is still kept, on the horse (see write_video_notes)."""
+    s = re.sub(r",\s+(Jr|Sr|II|III|IV)\.?$", r" \1", (name or "").strip(), flags=re.I)
+    if not s or len(s) > 50:
+        return False
+    if re.search(r"[()\[\]{}<>\d@/\\:;,!?&]", s) or re.search(r"\.(com|net|org|co|tv)\b", s, re.I):
+        return False
+    if _NON_PERSON_RE.search(s):
+        return False
+    toks = s.split()
+    if not 2 <= len(toks) <= 5:
+        return False
+    if not all(re.fullmatch(r"[\"'‘“]?[^\W\d_][\w'’.\-]*[\"'’”]?", t) for t in toks):
+        return False
+    return len(re.sub(r"[^A-Za-zÀ-ɏ]", "", s)) >= 5
+
+
+def speaker_label(speaker, role):
+    """Label to put in front of a quote that is filed with no trainer/jockey,
+    so the reader still knows who is talking when the name is known."""
+    if speaker and speaker.lower() != "unclear":
+        return speaker
+    if role and role.lower() not in ("trainer", "jockey", "unclear", "other", ""):
+        return role.capitalize()
+    return ""
+
+
 def write_interview_notes(video, entries):
     """video: {id, title, upload_date}; entries: parsed list from
     extract_interviews.py (each with timestamp/speaker/role/horse/question/
-    quote). Only trainer/jockey roles get filed — an "other" speaker (an
-    owner, a steward, color commentary) is real content but has no field for
-    it in the note schema, same convention as automation/kentucky-hbpa/."""
+    quote). A quote with a clear horse is always filed; if the speaker isn't
+    a plausible trainer/jockey it goes on the horse with no trainer."""
     data = fetch_data()
     tracked_trainers = data.get("trainers", [])
     tracked_jockeys = data.get("jockeys", [])
@@ -240,27 +275,34 @@ def write_interview_notes(video, entries):
         if not horse or "unclear" in horse.lower() or "/" in horse:
             skipped.append({"entry": entry, "reason": "no_clear_horse"})
             continue
-        if not speaker or speaker.lower() == "unclear":
-            skipped.append({"entry": entry, "reason": "no_clear_speaker"})
-            continue
-        if role not in ("trainer", "jockey"):
-            skipped.append({"entry": entry, "reason": "non_trainer_jockey_role"})
-            continue
-
-        try:
-            if role == "trainer":
-                resolved_name = ensure_tracked(speaker, tracked_trainers, TRAINERS_URL, config.INTERVIEW_TRAINER_SOURCE_TAG)
-                if resolved_name not in tracked_trainers:
-                    tracked_trainers.append(resolved_name)
-                field_name, field_value = "trainer", resolved_name
-            else:
-                resolved_name = ensure_tracked(speaker, tracked_jockeys, JOCKEYS_URL, config.INTERVIEW_JOCKEY_SOURCE_TAG)
-                if resolved_name not in tracked_jockeys:
-                    tracked_jockeys.append(resolved_name)
-                field_name, field_value = "jockey", resolved_name
-        except requests.HTTPError as e:
-            failed.append({"entry": entry, "error": f"auto-track failed: {e}"})
-            continue
+        # Horse is what matters (user, 2026-12-11): a quote about a clearly
+        # identified horse is kept even when the speaker is unclear or is an
+        # owner/agent/etc. — filed with no trainer/jockey, speaker label in
+        # front of the text when known.
+        attributable = (
+            role in ("trainer", "jockey")
+            and bool(speaker)
+            and speaker.lower() != "unclear"
+            and is_plausible_person_name(speaker)
+        )
+        field_name, field_value, label = None, "", ""
+        if attributable:
+            try:
+                if role == "trainer":
+                    resolved_name = ensure_tracked(speaker, tracked_trainers, TRAINERS_URL, config.INTERVIEW_TRAINER_SOURCE_TAG)
+                    if resolved_name not in tracked_trainers:
+                        tracked_trainers.append(resolved_name)
+                    field_name, field_value = "trainer", resolved_name
+                else:
+                    resolved_name = ensure_tracked(speaker, tracked_jockeys, JOCKEYS_URL, config.INTERVIEW_JOCKEY_SOURCE_TAG)
+                    if resolved_name not in tracked_jockeys:
+                        tracked_jockeys.append(resolved_name)
+                    field_name, field_value = "jockey", resolved_name
+            except requests.HTTPError as e:
+                failed.append({"entry": entry, "error": f"auto-track failed: {e}"})
+                continue
+        else:
+            label = speaker_label(speaker, role)
 
         # Running per-(horse, timestamp) counter for link uniqueness — a
         # flowing answer can give several distinct bullets the same model
@@ -276,8 +318,12 @@ def write_interview_notes(video, entries):
             link += f"-{idx}"
 
         note_text = f"{entry['question']} {entry['quote']}".strip()
+        if label:
+            note_text = f"{label}: {note_text}"
         payload = {
-            field_name: field_value,
+            "trainer": "",
+            "jockey": "",
+            **({field_name: field_value} if field_name else {}),
             "horse": horse,
             "note": note_text,
             "link": link,
