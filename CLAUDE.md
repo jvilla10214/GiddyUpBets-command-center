@@ -111,8 +111,16 @@ invisible to that filter (a real gap caught and fixed in Barn Notes, 2026-10-16)
   Reason: notes link to entries/emails by horse name, so the horse matters more than who spoke.
   A speaker must also pass `is_plausible_person_name()` (mirror of the Worker's
   `isPlausiblePersonName`) before being auto-added to the trainer/jockey roster.
+- **`automation/hrn-news/`** — Horse Racing Nation news, twice daily (GitHub-hosted runner, cron
+  `20 12,22 * * *`). Claude-based quote extraction over the first 3 pages of the news list; it
+  replaced the Worker's old regex HRN importer, which mislabeled horses/speakers —
+  `runHrnNewsImport` in the Worker is now a deliberate no-op. Source tag `hrn-auto-unverified`.
+  Dry-run option: `workflow_dispatch` with `dry_run`.
 - Other server-side news sources feeding the same notes store (all in the Worker): BloodHorse,
-  TDN (main + notebook), Sky Sports, HRN, NYRA News, SmartPony; plus the News Wire page.
+  TDN (main + notebook), Sky Sports, NYRA News, SmartPony; plus the News Wire page.
+- The Worker refuses implausible person names (one-word, parentheses, org words) for non-manual
+  trainer/jockey adds, and blanks them on auto-imported notes (`scrubUnverifiedSpeakers`); the
+  quote stays on its horse.
 - **Bulk edits to notes: only when no importer is running.** Notes are one KV blob rewritten
   whole on every write with no concurrency control, so a write made while a pipeline is saving
   gets silently overwritten (this reverted a whole cleanup once). Check the Mac jobs and the
