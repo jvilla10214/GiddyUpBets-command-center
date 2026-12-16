@@ -144,6 +144,16 @@ Secrets shared across all of these: `GROQ_API_KEY` (Whisper transcription), `ANT
 (Claude extraction), `YOUTUBE_COOKIES` (yt-dlp auth, YouTube-based pipelines only) — set once,
 reused by every pipeline that needs them, no per-pipeline duplication.
 
+## Shared handicapping rule IDs (12/16/2026)
+
+The horse chats share one set of expert handicapping rules, kept in the private `markgiddupbets/race_replays` repo:
+`docs/HANDICAPPING_KNOWLEDGE.md` (front door) and `docs/BWB_RULES.md`. Before adding or changing anything in the
+rule-based handicapping read, the Bias Tracker or any pick/flag text, read those and reuse their IDs (`BWB-`, `PM-`,
+`DK-`, `PL/CL/CB/FS/CH/TR/RC-`) and flag words (UPGRADE / DOWNGRADE / NEUTRAL, PRICE WARNING) instead of inventing
+new ones. Their order of authority applies here too: the user's own rules and back-tested results win over expert
+opinion. Families most relevant to this site: VAL, FAV, BIAS, SAR (e.g. BWB-BIAS-1: a bias call needs enough races
+and a pace check).
+
 ## Conventions
 
 - **Every user-facing date is month/day/year** (e.g. 10/17/2026) — UI, emails, warnings, anything
