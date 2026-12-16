@@ -4660,5 +4660,61 @@
     "error": null,
     "foundAt": "2026-12-15T08:32:01.833288Z",
     "reviewed": false
+  },
+  {
+    "key": "3db415c0-0634-4e2b-b08c-edc1cc2f7ea3|00:46:09",
+    "reason": "no_clear_horse",
+    "episode": "Tuesday Santa Anita Classic Meet ATR from Clocker\u2018s Corner-Part 1: Lane Cortez, Kelsey Danner, Andy Serling",
+    "episodeDate": "Tue, 15 Dec 2026 17:54:20 GMT",
+    "trainer": "Kelsey Danner",
+    "horse": "unclear",
+    "quote": "Thank you, thank you.",
+    "question": "Congratulations opener / where to start",
+    "timestamp": "00:46:09",
+    "error": null,
+    "foundAt": "2026-12-16T05:02:33.156527Z",
+    "reviewed": false
+  },
+  {
+    "key": "3db415c0-0634-4e2b-b08c-edc1cc2f7ea3|00:55:11",
+    "reason": "no_clear_horse",
+    "episode": "Tuesday Santa Anita Classic Meet ATR from Clocker\u2018s Corner-Part 1: Lane Cortez, Kelsey Danner, Andy Serling",
+    "episodeDate": "Tue, 15 Dec 2026 17:54:20 GMT",
+    "trainer": "Kelsey Danner",
+    "horse": "unclear",
+    "quote": "Yeah, I think it's not really the surface with my horses. I think I have a lot of middle ground horses... You know, they can handle like that six furlongs, but they're not quite quick enough for like the 5.8s turf sprints. But sometimes I think just in general the distances we get on the tapita track, it helps us out more than anything. But Turfway and Belmont's tapita is pretty comparable. It feels about the same when you're walking across it.",
+    "question": "Give thoughts about the string in New York / advantage with Tapeta familiarity",
+    "timestamp": "00:55:11",
+    "error": null,
+    "foundAt": "2026-12-16T05:02:33.156582Z",
+    "reviewed": false
+  },
+  {
+    "key": "3db415c0-0634-4e2b-b08c-edc1cc2f7ea3|00:56:08",
+    "reason": "no_clear_horse",
+    "episode": "Tuesday Santa Anita Classic Meet ATR from Clocker\u2018s Corner-Part 1: Lane Cortez, Kelsey Danner, Andy Serling",
+    "episodeDate": "Tue, 15 Dec 2026 17:54:20 GMT",
+    "trainer": "Kelsey Danner",
+    "horse": "unclear",
+    "quote": "Yep... And so, I mean like going forward that's kind of where like between Turfway and New York you can find a distance that really suits the horse, which is nice. So Turfway we have a ton of mile and quarter races, which you don't get the rest of the year. And I apparently can make every course in marathoner and slow them down... But like, you know, with Repentless, he writes an open three-year-old allowance race that was almost a stake. Half that field had been coming out of stake races. And it just, you know, they're just solid races. So it fits those horses well.",
+    "question": "New York won that mile and 5/8ths race \u2014 unusual distances help?",
+    "timestamp": "00:56:08",
+    "error": null,
+    "foundAt": "2026-12-16T05:02:33.156606Z",
+    "reviewed": false
+  },
+  {
+    "key": "3db415c0-0634-4e2b-b08c-edc1cc2f7ea3|00:59:03",
+    "reason": "no_clear_horse",
+    "episode": "Tuesday Santa Anita Classic Meet ATR from Clocker\u2018s Corner-Part 1: Lane Cortez, Kelsey Danner, Andy Serling",
+    "episodeDate": "Tue, 15 Dec 2026 17:54:20 GMT",
+    "trainer": "Kelsey Danner",
+    "horse": "unclear",
+    "quote": "Okay, thank you.",
+    "question": "Closing congratulations / sign-off",
+    "timestamp": "00:59:03",
+    "error": null,
+    "foundAt": "2026-12-16T05:02:33.156626Z",
+    "reviewed": false
   }
 ]
