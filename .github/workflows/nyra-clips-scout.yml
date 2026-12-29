@@ -1,0 +1,45 @@
+name: NYRA clips scout (read-only listing)
+
+# One-off, manual-only (no schedule): lists the most recent uploads on NYRA's
+# YouTube channels so we can see which post-race interview clips actually
+# exist and how they are titled BEFORE building a pipeline around them.
+# Writes automation/nyra-clips-scout/scout_output.txt and commits it.
+# Touches no notes, no state, no Worker routes.
+on:
+  workflow_dispatch: {}
+
+concurrency:
+  group: nyra-clips-scout
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  scout:
+    runs-on: [self-hosted, youtube-mac]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensure python3 is installed
+        run: command -v python3 >/dev/null 2>&1 || brew install python3
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Install yt-dlp
+        run: python3 -m pip install --break-system-packages --upgrade yt-dlp
+      - name: List recent uploads
+        working-directory: automation/nyra-clips-scout
+        run: python3 scout.py > scout_output.txt 2>&1 || true
+      - name: Commit listing
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add automation/nyra-clips-scout/scout_output.txt
+          if git diff --cached --quiet; then echo "Nothing to commit."; exit 0; fi
+          git commit -m "NYRA clips scout: recent upload listing [skip ci]"
+          for i in 1 2 3; do
+            if git push; then exit 0; fi
+            git pull --rebase origin main || true
+          done
+          exit 1
